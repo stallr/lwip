@@ -628,8 +628,16 @@ tcp_abandon_reason(struct tcp_pcb *pcb, int reset, err_t reason)
      are in an active state, call the receive function associated with
      the PCB with a NULL argument, and send an RST to the remote end. */
   if (pcb->state == TIME_WAIT) {
+    u8_t notify = !(pcb->flags & TF_RXCLOSED);
+#if LWIP_CALLBACK_API
+    errf = pcb->errf;
+#endif /* LWIP_CALLBACK_API */
+    errf_arg = pcb->callback_arg;
     tcp_pcb_remove(&tcp_tw_pcbs, pcb);
     tcp_free(pcb);
+    if (notify) {
+      TCP_EVENT_ERR(TIME_WAIT, errf, errf_arg, reason);
+    }
   } else {
     int send_rst = 0;
     u16_t local_port = 0;
@@ -1630,6 +1638,11 @@ tcp_slowtmr_start:
     /* If the PCB should be removed, do it. */
     if (pcb_remove) {
       struct tcp_pcb *pcb2;
+#if LWIP_CALLBACK_API
+      tcp_err_fn err_fn = pcb->errf;
+#endif /* LWIP_CALLBACK_API */
+      void *err_arg = pcb->callback_arg;
+      u8_t notify = !(pcb->flags & TF_RXCLOSED);
       tcp_pcb_purge(pcb);
       /* Remove PCB from tcp_tw_pcbs list. */
       if (prev != NULL) {
@@ -1643,6 +1656,11 @@ tcp_slowtmr_start:
       pcb2 = pcb;
       pcb = pcb->next;
       tcp_free(pcb2);
+      if (notify) {
+        TCP_EVENT_ERR(TIME_WAIT, err_fn, err_arg, ERR_CLSD);
+        prev = NULL;
+        pcb = tcp_tw_pcbs;
+      }
     } else {
       prev = pcb;
       pcb = pcb->next;
